@@ -91,6 +91,38 @@ describe("pairSpans", () => {
     expect(provisional).toEqual([]);
   });
 
+  // Idle is confirmed ~10 min after the last input and back-dated to it, so the
+  // heartbeats sent while waiting carry LATER timestamps than the idle. They
+  // must not reopen the span: the next `active` would be a no-op and the span
+  // would run until the following idle — typically the next morning.
+  it("does not let a heartbeat after a back-dated idle reopen the span", () => {
+    // Real production shape, 19→20 Nov 2026 (shifted onto the test day).
+    const { active: spans, provisional } = pairSpans(
+      [
+        ev("m1", 20, "active", 54),
+        ev("m1", 23, "idle", 22),
+        ev("m1", 23, "heartbeat", 24),
+        ev("m1", 23, "heartbeat", 29),
+        ev("m1", 30, "active", 30), // 06:30 next morning
+        ev("m1", 30, "idle", 31),
+      ],
+      at(40),
+      GRACE,
+    );
+    expect(spans).toEqual([active(20, 54, 23, 22), active(30, 30, 30, 31)]);
+    expect(provisional).toEqual([]);
+  });
+
+  it("is not active after an idle merely because a stale heartbeat trails it", () => {
+    const { active: spans, provisional } = pairSpans(
+      [ev("m1", 8, "active"), ev("m1", 9, "idle"), ev("m1", 9, "heartbeat", 8)],
+      at(9, 10),
+      GRACE,
+    );
+    expect(spans).toEqual([active(8, 0, 9, 0)]);
+    expect(provisional).toEqual([]);
+  });
+
   it("extends a previously bounded span when late heartbeats arrive", () => {
     const events = [ev("m1", 8, "active"), ev("m1", 9, "heartbeat")];
     const before = pairSpans(events, at(20), GRACE).active;

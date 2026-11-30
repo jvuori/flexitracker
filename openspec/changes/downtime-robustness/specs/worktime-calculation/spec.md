@@ -3,6 +3,8 @@
 ### Requirement: Open spans are bounded by the machine's last liveness evidence
 An active span that has no closing event SHALL NOT be counted up to the time of observation. It SHALL end at the earlier of the observation time and the last time that machine proved it was alive plus a grace allowance derived from the heartbeat interval. Liveness evidence is any presence event from that machine, including a heartbeat.
 
+A heartbeat SHALL extend an open span's liveness but SHALL NOT open a span: because idle is back-dated to the last input, heartbeats sent while idle was being confirmed carry later timestamps than the idle that closes the span.
+
 The bound SHALL be computed per machine and SHALL NOT depend on the machine ever reconnecting, so that a machine which is shut down, crashes, loses power, or never returns cannot accumulate working time in its absence. The grace allowance SHALL tolerate a small number of missed heartbeats so that transient delivery jitter does not truncate genuine work.
 
 The bound is **provisional**. Absence of liveness evidence is not evidence of absence: a quiet machine may be switched off, or may be working normally with its events buffered behind an unreachable network, and these are indistinguishable to the backend. The bound SHALL therefore be derived at read time from stored events rather than written back as a correction, and an explicit closing event SHALL always take precedence over it. When buffered events arrive later, recomputation SHALL supersede the bound with the machine's own account of what happened.
@@ -14,6 +16,10 @@ Because a currently-working machine's last liveness evidence is at most one hear
 #### Scenario: Machine disappears mid-span
 - **WHEN** a machine emits an active event and heartbeats, then stops emitting entirely without an idle event
 - **THEN** the span ends shortly after its final heartbeat rather than continuing to the time the week is viewed
+
+#### Scenario: Heartbeats trailing a back-dated idle
+- **WHEN** an idle event is followed in timestamp order by heartbeats, and the machine's next active event is the following morning
+- **THEN** the span ends at the idle and the time until that active event is not counted
 
 #### Scenario: Downtime does not bleed into later days
 - **WHEN** a machine's last heartbeat is on Friday afternoon and the week is viewed on Sunday evening

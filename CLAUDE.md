@@ -321,10 +321,10 @@ This project MUST never incur any charge — not now, not after any trial or 12-
   true last input by the time idle_long confirms — so the clamp was pulling
   every single idle close forward to the last heartbeat's ts, silently
   inflating every active span by up to ~5 minutes, systematically, on every
-  idle transition, forever. The backend's `pairSpans` (`worktime.ts`) proves
-  this was never load-bearing: it pairs spans from active/idle ts alone and
-  never requires an idle ts to be at or after some prior heartbeat's ts — a
-  heartbeat is a liveness ping, not a span boundary. Fixed: heartbeats now go
+  idle transition, forever. At the time `pairSpans` (`worktime.ts`) was believed to
+  prove the clamp was never load-bearing — **that was wrong**: a heartbeat could
+  *open* a span there, and the clamp was what hid it (see the next entry).
+  Daemon-side fix: heartbeats now go
   through `StateMachine.emit_heartbeat()`, a separate path that does not
   touch `last_emitted_ts`; regression vector `25-heartbeat-does-not-clamp-
   idle-backdate.json` reproduces the exact production numbers above. Rule of
@@ -416,6 +416,26 @@ This project MUST never incur any charge — not now, not after any trial or 12-
   either require a much longer sustained-low-idle_ms window before trusting
   a span, or show each candidate span with context for a human yes/no
   before ever calling `/ingest`.
+
+- **A day's work runs on until the next morning (or fills an evening), with no
+  errors and nothing missing from the daemon's log** → `pairSpans` let a
+  `heartbeat` *open* a span. Idle is confirmed after 10 min but back-dated to the
+  last input, so the 1–2 heartbeats sent during that wait have **later**
+  timestamps than the idle. Sorted by ts, the first one reopened the span, the
+  next `active` was a no-op, and it only closed at the following idle. The grace
+  bound hid it until that idle arrived. Latent until v0.5.1 stopped clamping idles
+  forward to the last heartbeat; afterwards it hit 28 of 40 idles on the work
+  laptop (19–30 Nov 2026: 3783 min paired vs ~2020 real). Walking away *unlocked*
+  triggered it; locking did not (no heartbeat follows a lock's close). Fixed in
+  the backend: a heartbeat extends an open span, never opens one; `getWeek` gained
+  the one-day lookback `sealDay` already had (it had relied on heartbeats to open
+  sessions crossing Sunday midnight); `PAIRING_VERSION` re-seals retained days
+  once. **Bump it whenever pairing changes.** Rules of thumb: (1) diagnose from the
+  stored event stream *including heartbeats* through the real `pairSpans` — the
+  INFO-level active/idle lines looked perfect here; (2) removing a "redundant"
+  guard needs a test of the consumer with the new event order, not just a reading
+  of it; (3) all fixtures had tidy `active … idle` blocks, so e2e could not see
+  it — fixture blocks now take `hbs` for trailing heartbeats.
 
 ## Environment & tooling gotchas (this machine)
 

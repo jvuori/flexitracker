@@ -97,7 +97,7 @@ const ABSENCE: ReadonlySet<EventKind> = new Set<EventKind>([
   "logout",
 ]);
 
-/** Does this event kind prove the machine was alive (and open a span)? */
+/** Does this event kind prove the machine was alive? */
 export function isPresence(kind: EventKind): boolean {
   return PRESENCE.has(kind);
 }
@@ -165,7 +165,14 @@ export function pairSpans(
     let lastAlive = 0;
     for (const e of list) {
       if (PRESENCE.has(e.kind)) {
-        if (open === null) open = e.ts;
+        // A heartbeat is a liveness ping: it extends an open span but never
+        // opens one. Idle is back-dated to the last input, so heartbeats sent
+        // while idle was still being confirmed sort AFTER it; letting them
+        // reopen the span would fill the gap up to the next idle.
+        if (open === null) {
+          if (e.kind === "heartbeat") continue;
+          open = e.ts;
+        }
         // Any presence event proves the machine was running at that moment;
         // heartbeats exist precisely to keep this advancing during a long span.
         lastAlive = Math.max(lastAlive, e.ts);

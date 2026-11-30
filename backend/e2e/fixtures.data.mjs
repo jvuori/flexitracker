@@ -165,16 +165,16 @@ export const WEEKS = [
   {
     offset: -2,
     label: "two weeks ago",
-    weeklyWorked: 1345,
-    weeklyBalance: -905,
+    weeklyWorked: 1535,
+    weeklyBalance: -715,
     days: [
       {
         wd: 0,
-        label: "standard day 08:05–16:09",
+        label: "midnight tail 00:00–00:40 (session began the PREVIOUS week) + 08:05–16:09",
         blocks: [{ m: 0, s: [8, 5], e: [16, 9] }],
         corrections: [],
-        // 484m gross; −30 lunch.
-        expect: { worked: 454, balance: 4, reviewable: 0 },
+        // 40 (tail; its `active` lies in last week's Sunday) + 484 = 524; −30 lunch.
+        expect: { worked: 494, balance: 44, reviewable: 0 },
       },
       {
         wd: 1,
@@ -205,13 +205,29 @@ export const WEEKS = [
         corrections: [],
         expect: { worked: 0, balance: -450, reviewable: 0 },
       },
+      {
+        wd: 4,
+        label: "idle back-dated behind heartbeats must not run on until the next morning",
+        // Walked away unlocked at 19:00: heartbeats at 19:03 and 19:08 precede the
+        // idle's confirmation but carry later timestamps than it.
+        blocks: [{ m: 1, s: [17, 0], e: [19, 0], hbs: [[18, 58, 4], [19, 3, 4], [19, 8, 4]] }],
+        corrections: [],
+        expect: { worked: 120, balance: -330, reviewable: 0 },
+      },
+      {
+        wd: 5,
+        label: "morning after the trailing heartbeats — only its own activity counts",
+        blocks: [{ m: 1, s: [9, 0], e: [9, 30] }],
+        corrections: [],
+        expect: { worked: 30, balance: 30, reviewable: 0 },
+      },
     ],
   },
   {
     offset: -3,
     label: "three weeks ago — realistic variation, out-of-hours & cross-midnight",
-    weeklyWorked: 2342,
-    weeklyBalance: 92,
+    weeklyWorked: 2372,
+    weeklyBalance: 122,
     days: [
       {
         wd: 0,
@@ -276,6 +292,14 @@ export const WEEKS = [
         corrections: [],
         // 90 gross; Saturday is a non-working day so norm 0 → balance +90.
         expect: { worked: 90, balance: 90, reviewable: 0 },
+      },
+      {
+        wd: 6,
+        label: "Sunday session running past midnight into the next WEEK",
+        // `ed: 7` is the following Monday; Sunday keeps 23:30–24:00.
+        blocks: [{ m: 1, s: [23, 30], e: [0, 40], ed: 7, hbs: [[23, 55, 6], [0, 20, 7]] }],
+        corrections: [],
+        expect: { worked: 30, balance: 30, reviewable: 0 },
       },
     ],
   },

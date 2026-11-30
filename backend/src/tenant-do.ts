@@ -39,6 +39,13 @@ export type WeekResultWithActivity = Omit<WeekResult, "days"> & { days: DayWithA
 const EDIT_WINDOW_DAYS = 120;
 const DAY_MS = 86_400_000;
 
+/**
+ * Bump when span pairing changes in a way that makes already-sealed rollups
+ * wrong, so each tenant re-seals its retained days once.
+ * 2: heartbeats no longer open a span.
+ */
+const PAIRING_VERSION = 2;
+
 export interface StatusView {
   state: "active" | "idle" | "unknown";
   since: number | null;
@@ -123,6 +130,35 @@ export class TenantDO extends DurableObject<Env> {
     `);
     this.migrateCorrectionLedger();
     this.migrateDailyRollupPersonal();
+    this.migratePairingVersion();
+  }
+
+  /**
+   * Mark every day with complete raw events dirty, once per PAIRING_VERSION.
+   * Dirty days are read live immediately and re-sealed by the next alarm.
+   *
+   * Starts two days after the oldest raw event: pruning cuts mid-day, so the
+   * oldest day is partial (and the next one's overnight lookback is too), and
+   * re-sealing from partial raw would replace a good rollup with a short one.
+   */
+  private migratePairingVersion(): void {
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'pairing_version'").toArray()[0] as
+      | { v: string }
+      | undefined;
+    if (row && Number(row.v) >= PAIRING_VERSION) return;
+    const range = this.sql
+      .exec("SELECT MIN(ts) AS lo, MAX(ts) AS hi FROM event")
+      .toArray()[0] as { lo: number | null; hi: number | null };
+    if (range.lo !== null && range.hi !== null) {
+      const tz = this.getSettings().timezone;
+      const from = addLocalDays(localDayStart(range.lo, tz), 2, tz);
+      this.markDaysInRangeDirty(from, range.hi + DAY_MS);
+      this.ensureAlarm();
+    }
+    this.sql.exec(
+      "INSERT INTO meta (k, v) VALUES ('pairing_version', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+      String(PAIRING_VERSION),
+    );
   }
 
   /** Add `ledger` to a pre-existing `correction` table (SQLite has no ADD
@@ -401,7 +437,9 @@ export class TenantDO extends DurableObject<Env> {
     const s = this.getSettings();
     const start = localDayStart(weekStart, s.timezone);
     const end = addLocalDays(start, 7, s.timezone);
-    const allEvents = this.loadEvents(start, end);
+    // One day of lookback (as in sealDay): a session that crosses into this week
+    // was opened by an `active` before it. computeDay clamps to each day.
+    const allEvents = this.loadEvents(addLocalDays(start, -1, s.timezone), end);
     const events = await this.filterByLedgerRole(allEvents, ledger);
     const corrections = this.loadCorrections(start, end, ledger);
     const week = computeWeek(start, events, corrections, s, checkTime, ledger) as WeekResultWithActivity;
@@ -646,10 +684,16 @@ export class TenantDO extends DurableObject<Env> {
     const dirty = this.sql.exec("SELECT day_start FROM dirty_day").toArray() as {
       day_start: number;
     }[];
+    // Resolve roles once for the whole run: one D1 query per day would exceed
+    // the free plan's per-invocation query limit when many days are dirty.
+    const machineIds = (
+      this.sql.exec("SELECT DISTINCT machine_id FROM event").toArray() as { machine_id: string }[]
+    ).map((r) => r.machine_id);
+    const roles = dirty.length > 0 ? await this.machineRoles(machineIds) : new Map<string, MachineRole>();
     for (const { day_start } of dirty) {
       const dayEnd = addLocalDays(day_start, 1, s.timezone);
       if (dayEnd > now) continue; // not fully elapsed yet — seal later
-      await this.sealDay(day_start, s, now);
+      this.sealDay(day_start, s, now, roles);
       this.sql.exec("DELETE FROM dirty_day WHERE day_start = ?", day_start);
     }
     const cutoff = now - EDIT_WINDOW_DAYS * DAY_MS;
@@ -660,11 +704,18 @@ export class TenantDO extends DurableObject<Env> {
    *  events once, run each ledger's own composition, and persist both sets of
    *  rollup totals together (see design.md D5 — the sealed rollup, not raw
    *  retention, is what carries personal-ledger history past the edit window). */
-  private async sealDay(dayStart: number, s: Settings, now: number): Promise<void> {
+  private sealDay(
+    dayStart: number,
+    s: Settings,
+    now: number,
+    roles: Map<string, MachineRole>,
+  ): void {
     const dayEnd = addLocalDays(dayStart, 1, s.timezone);
     const allEvents = this.loadEvents(dayStart - DAY_MS, dayEnd + DAY_MS);
-    const workEvents = await this.filterByLedgerRole(allEvents, "work");
-    const personalEvents = await this.filterByLedgerRole(allEvents, "personal");
+    const inLedger = (ledger: Ledger) =>
+      allEvents.filter((e) => (roles.get(e.machine_id) ?? "work") === ledger);
+    const workEvents = inLedger("work");
+    const personalEvents = inLedger("personal");
     const weekday = weekdayMon0(dayStart, s.timezone);
 
     const workPaired = pairSpans(workEvents, now, graceMs());

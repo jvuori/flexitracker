@@ -91,6 +91,11 @@ async function main() {
               // the calculation splits it at the day boundary via per-day clamp.
               { ts: tsOf(week.offset, b.ed ?? day.wd, b.e), kind: "idle" },
             ];
+        // `hbs`: extra heartbeats as [h, m, wd]. Ones after `e` reproduce a
+        // back-dated idle, whose confirmation wait sent heartbeats after it.
+        for (const [h, m, wd] of b.hbs ?? []) {
+          events.push({ ts: tsOf(week.offset, wd, [h, m]), kind: "heartbeat" });
+        }
         await jf(
           "/ingest",
           {
