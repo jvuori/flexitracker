@@ -1,6 +1,7 @@
 {
   "name": "a_gap_of_min_activity_kills_the_pending_return",
   "description": "A gap of min_activity clears the pending return; a fresh poll then starts a new clock.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "initial": { "reported_state": "Idle" },
   "steps": [
     { "op": "tick", "now": 15000, "idle_ms": 5000 },

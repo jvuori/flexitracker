@@ -1,0 +1,16 @@
+{
+  "name": "default_idle_threshold_is_15_minutes",
+  "description": "Default thresholds: 14 minutes without input stays active; 15 closes, back-dated past heartbeats.",
+  "steps": [
+    {"op": "tick", "now": 0, "idle_ms": 0},
+    {"op": "tick", "now": 40000, "idle_ms": 0, "mono_elapsed_ms": 40000},
+    {"op": "tick", "now": 880000, "idle_ms": 840000, "mono_elapsed_ms": 15000},
+    {"op": "tick", "now": 940000, "idle_ms": 900000, "mono_elapsed_ms": 15000}
+  ],
+  "expected": [
+    {"kind": "active", "ts": 0},
+    {"kind": "heartbeat", "ts": 880000},
+    {"kind": "idle", "ts": 40000}
+  ],
+  "expected_final": {"reported_state": "Idle"}
+}

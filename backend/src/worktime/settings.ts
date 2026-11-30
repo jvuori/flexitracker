@@ -58,7 +58,7 @@ export interface Settings {
  * absorbed and downtime that is reconciled, which must not vary by account.
  */
 export const DAEMON_PROTOCOL = {
-  minInactivitySec: 10 * 60,
+  minInactivitySec: 15 * 60,
   heartbeatSec: 5 * 60,
 } as const;
 

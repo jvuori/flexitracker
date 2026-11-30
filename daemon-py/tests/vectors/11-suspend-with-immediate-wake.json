@@ -1,6 +1,7 @@
 {
   "name": "suspend_is_reconciled_even_when_user_types_immediately_on_wake",
   "description": "Fresh input on wake (idle_ms small) must not absorb the suspend as working time.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "steps": [
     { "op": "tick", "now": 0, "idle_ms": 0 },
     { "op": "tick", "now": 40000, "idle_ms": 0 },

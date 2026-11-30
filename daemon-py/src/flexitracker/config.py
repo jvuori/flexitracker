@@ -22,7 +22,7 @@ from .state_machine import Thresholds
 @dataclass
 class ThresholdCfg:
     poll_sec: int = 15
-    min_inactivity_sec: int = 600
+    min_inactivity_sec: int = 900
     min_activity_sec: int = 30
     heartbeat_sec: int = 300
 
@@ -63,7 +63,7 @@ class Config:
             machine_id=data.get("machine_id"),
             thresholds=ThresholdCfg(
                 poll_sec=th.get("poll_sec", 15),
-                min_inactivity_sec=th.get("min_inactivity_sec", 600),
+                min_inactivity_sec=th.get("min_inactivity_sec", 900),
                 min_activity_sec=th.get("min_activity_sec", 30),
                 heartbeat_sec=th.get("heartbeat_sec", 300),
             ),

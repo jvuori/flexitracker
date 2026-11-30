@@ -1,4 +1,4 @@
-"""Behavioural regression tests: the 24 hand-verified vectors, run through the
+"""Behavioural regression tests: the hand-verified vectors, run through the
 real state machine.
 
 These began as the language-neutral conformance vectors that validated the
@@ -79,4 +79,4 @@ def test_vector(path: pathlib.Path):
 
 
 def test_vectors_present():
-    assert len(VECTORS) >= 24, "expected the full seed vector set"
+    assert len(VECTORS) >= 31, "expected the full seed vector set"

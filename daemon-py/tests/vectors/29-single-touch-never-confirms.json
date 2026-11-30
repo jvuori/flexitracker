@@ -1,0 +1,13 @@
+{
+  "name": "a_single_touch_never_confirms_by_growing_old",
+  "description": "One input seen on two consecutive polls is still one input.",
+  "thresholds": {"min_activity_ms": 5000},
+  "initial": {"reported_state": "Idle"},
+  "steps": [
+    {"op": "tick", "now": 100000, "idle_ms": 0},
+    {"op": "tick", "now": 115000, "idle_ms": 15000, "mono_elapsed_ms": 15000},
+    {"op": "tick", "now": 130000, "idle_ms": 30000, "mono_elapsed_ms": 15000}
+  ],
+  "expected": [],
+  "expected_final": {"reported_state": "Idle", "pending_active_since": null}
+}

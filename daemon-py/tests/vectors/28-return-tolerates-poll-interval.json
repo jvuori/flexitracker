@@ -1,0 +1,14 @@
+{
+  "name": "return_to_work_tolerates_the_poll_interval",
+  "description": "With min_activity below the poll interval, inputs at two separate moments confirm the return even though no two samples fall within min_activity of an input.",
+  "thresholds": {"min_activity_ms": 5000},
+  "initial": {"reported_state": "Idle"},
+  "steps": [
+    {"op": "tick", "now": 100000, "idle_ms": 0},
+    {"op": "tick", "now": 115000, "idle_ms": 5500, "mono_elapsed_ms": 15000}
+  ],
+  "expected": [
+    {"kind": "active", "ts": 100000}
+  ],
+  "expected_final": {"reported_state": "Active"}
+}

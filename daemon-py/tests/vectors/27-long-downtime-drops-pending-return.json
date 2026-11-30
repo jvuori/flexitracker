@@ -1,0 +1,14 @@
+{
+  "name": "long_downtime_drops_the_pending_return",
+  "description": "A return still unconfirmed when the machine went down must not be confirmed from before the downtime (Friday touch, Monday start).",
+  "initial": {"reported_state": "Idle", "last_active_time": 1000000, "last_seen_wall": 1000000, "pending_active_since": 1000000},
+  "steps": [
+    {"op": "recover", "now": 200000000},
+    {"op": "tick", "now": 200000000, "idle_ms": 0},
+    {"op": "tick", "now": 200040000, "idle_ms": 0, "mono_elapsed_ms": 40000}
+  ],
+  "expected": [
+    {"kind": "active", "ts": 200000000}
+  ],
+  "expected_final": {"reported_state": "Active"}
+}

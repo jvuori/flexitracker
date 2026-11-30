@@ -6,8 +6,8 @@ Any change here MUST land as a change to the behavioural vectors in
   last real input,
 - return-to-active is confirmed only after `min_activity` of sustained input,
 - periodic heartbeats bound crash/sleep damage,
-- downtime (reboot/suspend/clock-step) is reconciled via monotonic-vs-wall
-  divergence and startup recover().
+- downtime (reboot/suspend/clock-step) is reconciled via the wall-clock
+  gap and startup recover().
 
 Pure with respect to its return value: `step` takes an observation and
 returns events computed from no other input. All arithmetic is integer
@@ -34,6 +34,11 @@ logger = logging.getLogger(LOGGER_NAME)
 # of how often we poll. See the Rust comment for the bug this prevents.
 FRESH_INPUT_MS = 20_000
 
+# While confirming a return to work, the longest pause between inputs that does
+# not restart the clock. A floor under min_activity: at a 15 s poll, requiring
+# every sample to fall within e.g. 5 s of an input drops genuine returns.
+RETURN_GAP_MS = 30_000
+
 ACTIVE = "Active"
 IDLE = "Idle"
 
@@ -41,7 +46,7 @@ IDLE = "Idle"
 @dataclass
 class Thresholds:
     poll_ms: int = 15_000
-    min_inactivity_ms: int = 10 * 60_000
+    min_inactivity_ms: int = 15 * 60_000
     min_activity_ms: int = 30_000
     heartbeat_ms: int = 5 * 60_000
 
@@ -61,7 +66,7 @@ class Persisted:
     # Timestamp of the most recently emitted event; a backwards clock must never
     # emit below it (spans are paired in ts order).
     last_emitted_ts: Optional[int] = None
-    # Wall clock at the previous tick, differenced against monotonic elapsed time
+    # Wall clock at the previous tick, compared with the current one
     # to detect a suspend. Only meaningful within a single process run.
     last_seen_wall: Optional[int] = None
 
@@ -93,7 +98,7 @@ class StateMachine:
         used to force a legitimately earlier, correctly back-dated idle close
         forward to the last heartbeat's ts — which happened on essentially
         every idle transition at default settings, since heartbeat_ms (5 min)
-        is shorter than min_inactivity_ms (10 min), so a heartbeat has always
+        is shorter than min_inactivity_ms, so a heartbeat has always
         fired since the real last input by the time idle_long confirms.
         Observed in production: an active span's real last input was 14:01:33,
         confirmed idle at 14:11:42, and got reported as ending 14:07:11 (the
@@ -115,36 +120,39 @@ class StateMachine:
         return (not tick.locked) and tick.idle_ms < FRESH_INPUT_MS
 
     def last_evidence(self) -> Optional[int]:
-        """The most recent local evidence the user was here: the later of
-        heartbeat and last-active-time (last_active is written every poll)."""
-        h = self.p.last_heartbeat
-        a = self.p.last_active_time
-        if h is not None and a is not None:
-            return max(h, a)
-        return h if h is not None else a
+        """The most recent local evidence the user was here. `last_active_time`
+        is written on every poll that saw input; a heartbeat only proves the
+        daemon was running (they continue through up to min_inactivity of no
+        input), so it is a fallback for when no input time was recorded."""
+        if self.p.last_active_time is not None:
+            return self.p.last_active_time
+        return self.p.last_heartbeat
 
-    def reconcile_gap(self, gap_ms: int) -> list:
+    def reconcile_gap(self, gap_ms: int, last_input: Optional[int] = None) -> list:
         """Reconcile an unobserved interval (reboot/crash/suspend). Gaps below
         min_inactivity are absorbed; longer ones close the span back-dated to the
-        last local evidence. Shared by recover() and in-loop detection so they
-        cannot drift apart."""
-        if self.p.reported_state != ACTIVE or gap_ms < self.t.min_inactivity_ms:
-            logger.debug(
-                "reconcile_gap: gap_ms=%d state=%s min_inactivity_ms=%d -> absorbed, no reconcile",
-                gap_ms, self.p.reported_state, self.t.min_inactivity_ms,
-            )
+        last local evidence, and drop any unconfirmed return: presence on one side
+        of an unobserved gap says nothing about the gap. `last_input` is the OS's
+        own last-input time, used when it is earlier than that evidence. Shared by
+        recover() and in-loop detection so they cannot drift apart."""
+        if gap_ms < self.t.min_inactivity_ms:
+            return []
+        self.p.pending_active_since = None
+        if self.p.reported_state != ACTIVE:
+            logger.debug("reconcile_gap: gap_ms=%d while idle -> pending return dropped", gap_ms)
             return []
         anchor = self.last_evidence()
         if anchor is None:
             logger.debug("reconcile_gap: gap_ms=%d but no last evidence recorded -> nothing to anchor to", gap_ms)
             return []
+        if last_input is not None:
+            anchor = min(anchor, last_input)
         logger.debug(
             "reconcile_gap: gap_ms=%d >= min_inactivity_ms=%d -> closing span at anchor=%d "
             "(last_heartbeat=%s last_active_time=%s)",
             gap_ms, self.t.min_inactivity_ms, anchor, self.p.last_heartbeat, self.p.last_active_time,
         )
         self.p.reported_state = IDLE
-        self.p.pending_active_since = None
         return [self.emit(anchor, EventKind.IDLE)]
 
     def recover(self, now: int) -> list:
@@ -171,25 +179,24 @@ class StateMachine:
             tick.now, tick.idle_ms, tick.locked, tick.mono_elapsed_ms, self.p.reported_state,
         )
 
-        # Downtime the daemon slept through: wall advances across a suspend while
-        # the monotonic clock does not, so the difference isolates the frozen
-        # interval. Runs BEFORE state handling (fresh input on wake must not
-        # absorb the suspend). Backwards divergence is a clock correction, ignored.
-        if tick.mono_elapsed_ms is not None:
-            seen = self.p.last_seen_wall if self.p.last_seen_wall is not None else tick.now
-            wall_gap = tick.now - seen
-            divergence = wall_gap - tick.mono_elapsed_ms
-            if divergence > 0:
+        # Downtime the daemon slept through, measured in wall-clock time since the
+        # previous poll and since the last recorded input (which also catches an
+        # idle period whose end fell between two polls). Deliberately not wall-minus-monotonic: Windows'
+        # monotonic clock keeps running across a suspend, so that never fired
+        # there. Runs BEFORE state handling (fresh input on wake must not absorb
+        # the suspend). A backwards gap is a clock correction, ignored. The first
+        # tick of a process (mono None) was already reconciled by recover().
+        if tick.mono_elapsed_ms is not None and self.p.last_seen_wall is not None:
+            wall_gap = tick.now - self.p.last_seen_wall
+            gap = wall_gap
+            if wall_gap >= 0 and self.p.last_active_time is not None:
+                gap = max(gap, tick.now - self.p.last_active_time)
+            if gap >= self.t.min_inactivity_ms:
                 logger.debug(
-                    "suspend divergence: wall_gap=%d mono_elapsed_ms=%d divergence=%d -> reconciling",
-                    wall_gap, tick.mono_elapsed_ms, divergence,
+                    "unobserved gap: gap=%d wall_gap=%d mono_elapsed_ms=%d -> reconciling",
+                    gap, wall_gap, tick.mono_elapsed_ms,
                 )
-                out.extend(self.reconcile_gap(divergence))
-            elif divergence < 0:
-                logger.debug(
-                    "backwards clock divergence ignored: wall_gap=%d mono_elapsed_ms=%d divergence=%d",
-                    wall_gap, tick.mono_elapsed_ms, divergence,
-                )
+                out.extend(self.reconcile_gap(gap, tick.now - tick.idle_ms))
         self.p.last_seen_wall = tick.now
 
         fresh = self.input_fresh(tick)
@@ -229,24 +236,26 @@ class StateMachine:
                 out.append(self.emit_heartbeat(tick.now))
                 self.p.last_heartbeat = tick.now
         else:  # IDLE
-            # "Activity persisted for min_activity" must tolerate short pauses.
-            # The claim dies only when idle reaches min_activity itself; below
-            # that the accumulator keeps running.
-            if tick.locked or tick.idle_ms >= self.t.min_activity_ms:
+            # "Activity persisted for min_activity" must tolerate short pauses and
+            # the poll interval. Sustained means input at both ends of the period,
+            # so a single touch can never confirm by merely growing old.
+            return_gap_ms = max(self.t.min_activity_ms, RETURN_GAP_MS)
+            if tick.locked or tick.idle_ms >= return_gap_ms:
                 if self.p.pending_active_since is not None:
                     logger.debug(
-                        "idle-branch: pending activation dropped (locked=%s idle_ms=%d min_activity_ms=%d)",
-                        tick.locked, tick.idle_ms, self.t.min_activity_ms,
+                        "idle-branch: pending activation dropped (locked=%s idle_ms=%d return_gap_ms=%d)",
+                        tick.locked, tick.idle_ms, return_gap_ms,
                     )
                 self.p.pending_active_since = None
             else:
+                last_input = tick.now - tick.idle_ms
                 # Start only on genuinely fresh input; once started, short pauses
                 # no longer reset it. Anchor to the real resume moment.
                 if fresh and self.p.pending_active_since is None:
-                    self.p.pending_active_since = tick.now - tick.idle_ms
+                    self.p.pending_active_since = last_input
                     logger.debug("idle-branch: pending activation started, anchor=%d", self.p.pending_active_since)
                 if self.p.pending_active_since is not None:
-                    sustained_ms = tick.now - self.p.pending_active_since
+                    sustained_ms = last_input - self.p.pending_active_since
                     logger.debug(
                         "idle-branch: pending activation sustained_ms=%d min_activity_ms=%d",
                         sustained_ms, self.t.min_activity_ms,

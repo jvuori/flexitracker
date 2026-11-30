@@ -100,7 +100,7 @@ This project MUST never incur any charge — not now, not after any trial or 12-
 
 ## Testing
 
-- **Unit tests** where appropriate: Python (`uv run pytest`, including the 24 behavioural vectors in `daemon-py/tests/vectors/`) for the daemon and its state machine; TypeScript unit tests for Worker/DO rules (gap-bridging, span-pairing, saldo).
+- **Unit tests** where appropriate: Python (`uv run pytest`, including the behavioural vectors in `daemon-py/tests/vectors/`) for the daemon and its state machine; TypeScript unit tests for Worker/DO rules (gap-bridging, span-pairing, saldo).
 - **Basic E2E integration tests** run post-QA-deploy and must validate ingest → seal → week view → correction round-trip. These gate PROD.
 
 ## QA test data (fixtures) & the PROD data firewall
@@ -436,6 +436,18 @@ This project MUST never incur any charge — not now, not after any trial or 12-
   guard needs a test of the consumer with the new event order, not just a reading
   of it; (3) all fixtures had tidy `active … idle` blocks, so e2e could not see
   it — fixture blocks now take `hbs` for trailing heartbeats.
+
+- **Suspend is never detected on Windows; a whole sleep can count as work** →
+  detection compared wall time with `time.monotonic()`, assuming the latter stops
+  during suspend. On Windows it keeps running (62 h weekend: monotonic 5 s *ahead*;
+  largest positive divergence in 11 days of logs: 3 ms), so it never fired and only
+  the lock state saved the numbers. Fixed: wall-clock time since the previous poll
+  and since the last recorded input. Corollary: a stalled poll loop now looks like
+  absence, so every network call must have a timeout (`REQUEST_TIMEOUT_S`).
+- **Active time starts long before the user sat down, right after a restart** →
+  `pending_active_since` is persisted, and reconciliation returned early when idle
+  without clearing it, so a touch before shutdown was confirmed after it. Fixed:
+  downtime ≥ `min_inactivity` drops it in every state.
 
 ## Environment & tooling gotchas (this machine)
 

@@ -91,7 +91,7 @@ describe("pairSpans", () => {
     expect(provisional).toEqual([]);
   });
 
-  // Idle is confirmed ~10 min after the last input and back-dated to it, so the
+  // Idle is confirmed well after the last input and back-dated to it, so the
   // heartbeats sent while waiting carry LATER timestamps than the idle. They
   // must not reopen the span: the next `active` would be a no-op and the span
   // would run until the following idle — typically the next morning.

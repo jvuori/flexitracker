@@ -1,6 +1,7 @@
 {
   "name": "activation_is_debounced_then_backdated",
   "description": "Active is confirmed only after min_activity and back-dated to when input started.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "steps": [
     { "op": "tick", "now": 1000, "idle_ms": 0 },
     { "op": "tick", "now": 41000, "idle_ms": 0 }

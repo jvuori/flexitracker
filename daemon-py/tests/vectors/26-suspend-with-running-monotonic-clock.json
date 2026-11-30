@@ -1,0 +1,14 @@
+{
+  "name": "suspend_is_detected_when_the_monotonic_clock_keeps_running",
+  "description": "Windows: the monotonic clock advances across suspend, so wall and monotonic agree. Fresh input on wake must still not absorb it.",
+  "steps": [
+    {"op": "tick", "now": 0, "idle_ms": 0},
+    {"op": "tick", "now": 40000, "idle_ms": 0, "mono_elapsed_ms": 40000},
+    {"op": "tick", "now": 10800000, "idle_ms": 0, "mono_elapsed_ms": 10760000}
+  ],
+  "expected": [
+    {"kind": "active", "ts": 0},
+    {"kind": "idle", "ts": 40000}
+  ],
+  "expected_final": {"reported_state": "Idle", "pending_active_since": 10800000}
+}

@@ -7,6 +7,7 @@ in `docs/wire-schema.md`; the black-box harness proves it matches the reference.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -24,6 +25,11 @@ from .version import get_version
 USER_AGENT = f"flexitracker-daemon/{get_version()}"
 
 
+# The poll loop sends inline, so a request that never returns would stop all
+# tracking; the daemon would then read the stall as absence.
+REQUEST_TIMEOUT_S = 20
+
+
 class SenderError(Exception):
     pass
 
@@ -37,7 +43,7 @@ def _request(url: str, key: Optional[str], method: str, body: Optional[dict]) ->
         data = json.dumps(body).encode("utf-8")
         headers["content-type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req) as resp:  # noqa: S310 (fixed backend URL)
+    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:  # noqa: S310 (fixed backend URL)
         raw = resp.read()
     return json.loads(raw) if raw else {}
 
@@ -60,8 +66,10 @@ def post_batch(base: str, key: str, batch: dict) -> None:
         _request(_ingest_url(base), key, "POST", body)
     except urllib.error.HTTPError as e:
         raise SenderError(f"server returned {e.code}") from e
-    except urllib.error.URLError as e:
-        raise SenderError(str(e.reason)) from e
+    except (OSError, http.client.HTTPException) as e:
+        # URLError, but also a timeout or dropped connection mid-response, which
+        # urllib raises unwrapped.
+        raise SenderError(str(getattr(e, "reason", e))) from e
 
 
 @dataclass
@@ -81,8 +89,10 @@ def whoami(base: str, key: str) -> WhoAmI:
         if e.code == 401:
             raise SenderError("key rejected (401)") from e
         raise SenderError(f"server returned {e.code}") from e
-    except urllib.error.URLError as e:
-        raise SenderError(str(e.reason)) from e
+    except (OSError, http.client.HTTPException) as e:
+        # URLError, but also a timeout or dropped connection mid-response, which
+        # urllib raises unwrapped.
+        raise SenderError(str(getattr(e, "reason", e))) from e
     return WhoAmI(
         email=data["email"],
         machine_label=data.get("machineLabel"),
@@ -101,8 +111,10 @@ def device_token(base: str, code: str) -> dict:
         return _request(url, None, "POST", {"code": code})
     except urllib.error.HTTPError as e:
         raise SenderError(f"server returned {e.code}") from e
-    except urllib.error.URLError as e:
-        raise SenderError(str(e.reason)) from e
+    except (OSError, http.client.HTTPException) as e:
+        # URLError, but also a timeout or dropped connection mid-response, which
+        # urllib raises unwrapped.
+        raise SenderError(str(getattr(e, "reason", e))) from e
 
 
 def fetch_thresholds(base: str, key: str, poll_sec: int) -> ThresholdCfg:
@@ -110,7 +122,7 @@ def fetch_thresholds(base: str, key: str, poll_sec: int) -> ThresholdCfg:
     url = f"{base.rstrip('/')}/config"
     try:
         data = _request(url, key, "GET", None)
-    except (urllib.error.HTTPError, urllib.error.URLError) as e:
+    except (OSError, http.client.HTTPException) as e:
         reason = getattr(e, "code", None) or getattr(e, "reason", e)
         raise SenderError(str(reason)) from e
     return ThresholdCfg(

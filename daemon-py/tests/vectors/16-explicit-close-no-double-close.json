@@ -1,6 +1,7 @@
 {
   "name": "reconciliation_after_an_explicit_close_does_not_double_close",
   "description": "An explicit idle close followed by a later suspend must not produce a second idle.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "steps": [
     { "op": "tick", "now": 0, "idle_ms": 0 },
     { "op": "tick", "now": 40000, "idle_ms": 0 },

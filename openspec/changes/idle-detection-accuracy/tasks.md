@@ -1,0 +1,8 @@
+- [x] 1.1 Threshold 15 min: backend constant, daemon defaults
+- [x] 1.2 Poll-tolerant return confirmation (vectors 28, 29)
+- [x] 1.3 Wall-clock downtime detection (vectors 26, 31)
+- [x] 1.4 Drop an unconfirmed return across long downtime (vector 27)
+- [x] 1.5 Request timeout, with mid-response failures deferred rather than fatal
+- [x] 1.6 Replay the recorded laptop ticks against the predecessor's log
+- [ ] 2.1 Push (backend constant deploys), then release the daemon
+- [ ] 2.2 On Windows: sleep while unlocked for over 15 min, wake with immediate input, confirm the log shows `unobserved gap` and the span closes

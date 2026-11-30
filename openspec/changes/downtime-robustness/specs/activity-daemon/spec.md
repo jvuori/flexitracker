@@ -38,7 +38,7 @@ On startup the daemon SHALL read persisted last-active-time and last-reported-st
 
 Reconciliation SHALL back-date the close to the most recent local evidence of activity available, not to the coarsest. Because last-active-time is recorded on every poll while heartbeats are minutes apart, anchoring to the later of the two bounds the residual over-count by the poll interval rather than by the heartbeat interval. This evidence is written locally on every poll and is therefore unaffected by network conditions, which is what makes daemon-side reconciliation more reliable than any inference the backend can make about a quiet machine.
 
-The daemon SHALL apply the same reconciliation **while running**, not only at startup, because suspend and hibernate freeze the process rather than restarting it. It SHALL detect an interval during which it was not executing by comparing elapsed monotonic time against elapsed wall-clock time between observations, and SHALL treat a divergence of at least `min_inactivity` as downtime, reconciling it identically to a restart. Startup and in-process reconciliation SHALL share one implementation so their behaviour cannot diverge.
+The daemon SHALL apply the same reconciliation **while running**, not only at startup, because suspend and hibernate freeze the process rather than restarting it. It SHALL detect an interval during which it was not executing from wall-clock time elapsed between observations (see `idle-detection-accuracy`: the monotonic clock keeps running across suspend on Windows), and SHALL treat an interval of at least `min_inactivity` as downtime, reconciling it identically to a restart. Startup and in-process reconciliation SHALL share one implementation so their behaviour cannot diverge.
 
 #### Scenario: Brief reboot absorbed
 - **WHEN** the machine was off for less than `min_inactivity`
@@ -92,7 +92,7 @@ Outbox and state writes SHALL be atomic, so that a crash or power loss during a 
 ## ADDED Requirements
 
 ### Requirement: Clock changes are distinguished from downtime
-The daemon SHALL NOT treat a wall-clock adjustment as downtime. It SHALL compare wall-clock movement against monotonic movement so that clock steps from time synchronisation or manual changes are separated from intervals in which the daemon was not executing.
+The daemon SHALL NOT treat a routine wall-clock adjustment as downtime. Steps smaller than `min_inactivity` SHALL be absorbed. A forward step of `min_inactivity` or more cannot be told apart from a suspend and is treated as one.
 
 A backwards wall-clock movement SHALL never close a span or produce working time. No emitted event SHALL carry a timestamp earlier than the last event the daemon emitted, because events are ordered by timestamp when paired into spans and an out-of-order transition would pair the wrong edges.
 

@@ -1,3 +1,5 @@
+import pytest
+
 import flexitracker.sender as sender
 
 
@@ -48,3 +50,19 @@ def test_whoami_maps_camelcase(monkeypatch):
     assert w.email == "a@b.c"
     assert w.machine_label == "Work laptop"
     assert w.active is True
+
+
+def test_request_has_a_timeout(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(req, timeout=None):
+        seen["timeout"] = timeout
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(sender.urllib.request, "urlopen", fake_urlopen)
+    batch = {"batch_seq": 1, "events": [], "machine": None}
+    with pytest.raises(sender.SenderError, match="timed out"):
+        sender.post_batch("https://x.example", "KEY", batch)
+    with pytest.raises(sender.SenderError):
+        sender.fetch_thresholds("https://x.example", "KEY", 15)
+    assert seen["timeout"] == sender.REQUEST_TIMEOUT_S

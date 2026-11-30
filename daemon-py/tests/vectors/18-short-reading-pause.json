@@ -1,6 +1,7 @@
 {
   "name": "a_short_reading_pause_does_not_restart_the_return_to_work_clock",
   "description": "Short pauses while returning to work must not restart the min_activity accumulator.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "initial": { "reported_state": "Idle" },
   "steps": [
     { "op": "tick", "now": 15000, "idle_ms": 10000 },

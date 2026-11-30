@@ -1,6 +1,7 @@
 {
   "name": "sustained_return_reports_active_backdated",
   "description": "A sustained return from idle reports active back-dated to when input resumed.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "initial": { "reported_state": "Idle" },
   "steps": [
     { "op": "tick", "now": 100000, "idle_ms": 0 },

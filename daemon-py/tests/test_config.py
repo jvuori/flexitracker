@@ -14,7 +14,7 @@ def test_round_trip_and_defaults(tmp_path):
     assert back.account_id == "acc-1"
     assert back.machine_id is None
     assert back.thresholds.poll_sec == 15
-    assert back.thresholds.min_inactivity_sec == 600
+    assert back.thresholds.min_inactivity_sec == 900
 
 
 def test_absent_optionals_are_omitted(tmp_path):
@@ -38,6 +38,6 @@ def test_permissions_restricted_on_posix(tmp_path):
 def test_thresholds_to_ms():
     t = ThresholdCfg().to_thresholds()
     assert t.poll_ms == 15_000
-    assert t.min_inactivity_ms == 600_000
+    assert t.min_inactivity_ms == 900_000
     assert t.min_activity_ms == 30_000
     assert t.heartbeat_ms == 300_000

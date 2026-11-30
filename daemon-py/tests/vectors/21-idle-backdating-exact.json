@@ -1,6 +1,7 @@
 {
   "name": "idle_backdating_is_exact_not_poll_quantised",
   "description": "Idle is back-dated to the true stop time (now - idle_ms), not the last fresh poll.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "steps": [
     { "op": "tick", "now": 0, "idle_ms": 0 },
     { "op": "tick", "now": 40000, "idle_ms": 0 },

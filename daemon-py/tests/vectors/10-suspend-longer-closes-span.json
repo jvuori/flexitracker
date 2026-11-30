@@ -1,6 +1,7 @@
 {
   "name": "suspend_longer_than_min_inactivity_closes_the_span",
   "description": "A suspend longer than min_inactivity (wall vs monotonic divergence) closes the span at the last local evidence.",
+  "thresholds": { "min_inactivity_ms": 600000 },
   "steps": [
     { "op": "tick", "now": 0, "idle_ms": 0 },
     { "op": "tick", "now": 40000, "idle_ms": 0 },
